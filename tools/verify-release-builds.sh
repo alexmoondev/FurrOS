@@ -26,6 +26,16 @@ verify_edition() {
         echo "$edition: expected the correct edition, a dated Arch snapshot and SOURCE_DATE_EPOCH." >&2
         return 1
     fi
+    # Lite and Offline use different compressors. Within each pair the
+    # complete environment (including compression) was compared above.
+    local compression=squashfs-xz
+    if [[ $edition == offline ]]; then
+        compression=squashfs-zstd
+    fi
+    grep -Fxq "FURROS_ISO_COMPRESSION=$compression" "$environment" || {
+        echo "$edition: unexpected ISO compression." >&2
+        return 1
+    }
     version=$(sed -n 's/^FURROS_BUILD_VERSION=//p' "$environment")
     if [[ ! $version =~ ^[0-9]+([.][0-9]+){1,2}(-[a-zA-Z0-9][a-zA-Z0-9.-]*)?$ ]]; then
         echo "$edition: invalid build version." >&2
@@ -56,8 +66,8 @@ verify_edition offline furros-offline "$3" "$4"
 
 cmp -- "$1/source-files.sha256" "$3/source-files.sha256"
 cmp -- "$1/wallpapers.sha256" "$3/wallpapers.sha256"
-lite_environment=$(sed '/^FURROS_ISO_EDITION=/d' "$1/build-environment.txt")
-offline_environment=$(sed '/^FURROS_ISO_EDITION=/d' "$3/build-environment.txt")
+lite_environment=$(sed -E '/^FURROS_ISO_(EDITION|COMPRESSION)=/d' "$1/build-environment.txt")
+offline_environment=$(sed -E '/^FURROS_ISO_(EDITION|COMPRESSION)=/d' "$3/build-environment.txt")
 if [[ $lite_environment != "$offline_environment" ]]; then
     echo "Lite and offline must use the same release build environment." >&2
     exit 1

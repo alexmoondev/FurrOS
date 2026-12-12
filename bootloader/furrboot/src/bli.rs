@@ -8,6 +8,7 @@
 //! `auto-windows`.
 
 use crate::config::Config;
+use crate::windows::{ALIAS, select};
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicU64, Ordering};
@@ -19,7 +20,6 @@ use uefi::boot::{OpenProtocolAttributes, OpenProtocolParams};
 use uefi::{boot, cstr16, guid, CStr16};
 
 const VENDOR: VariableVendor = VariableVendor(guid!("4a67b082-0a4c-41cf-b6c7-440b29bb8c4f"));
-pub const WINDOWS_ID: &str = "auto-windows";
 
 // LoaderFeatures bits we honour: ConfigTimeout, ConfigTimeoutOneShot, EntryDefault, EntryOneShot, boot counting
 const FEATURES: u64 = 1 | 2 | 4 | 8 | 16;
@@ -55,7 +55,7 @@ fn take_str(name: &CStr16) -> Option<String> {
     v
 }
 
-fn entry_id(id: &str) -> String { alloc::format!("{id}.conf") }
+pub fn entry_id(id: &str) -> String { alloc::format!("{id}.conf") }
 
 /// What the OS asked for, applied on top of furrboot.conf.
 pub fn apply(cfg: &mut Config) {
@@ -86,14 +86,14 @@ fn apply_timeout_word(cfg: &mut Config, w: &str) {
 }
 
 fn pick(cfg: &mut Config, id: &str, one_shot: bool) {
-    if id == WINDOWS_ID {
-        if cfg.windows.is_some() { cfg.boot_windows = true; }
+    if let Some(target) = select(&cfg.windows, id) {
+        cfg.boot_windows = Some(target);
         return;
     }
     let id = id.trim_end_matches(".conf");
     if cfg.entries.iter().any(|e| e.id == id) {
         cfg.default = id.into();
-        if one_shot { cfg.boot_windows = false; }
+        if one_shot { cfg.boot_windows = None; }
     }
 }
 
@@ -103,16 +103,16 @@ pub fn publish(cfg: &Config, per_ms: f32) {
     let _ = runtime::set_variable(cstr16!("LoaderFeatures"), &VENDOR, volatile(), &FEATURES.to_le_bytes());
     let mut list = Vec::new();
     for e in &cfg.entries { list.extend_from_slice(&utf16(&entry_id(&e.id))); }
-    if cfg.windows.is_some() { list.extend_from_slice(&utf16(WINDOWS_ID)); }
+    if !cfg.windows.is_empty() { list.extend_from_slice(&utf16(ALIAS)); }
+    for target in &cfg.windows { list.extend_from_slice(&utf16(&target.id)); }
     let _ = runtime::set_variable(cstr16!("LoaderEntries"), &VENDOR, volatile(), &list);
     if let Some(u) = usec(START_TSC.load(Ordering::Relaxed), per_ms) { set_str(cstr16!("LoaderTimeInitUSec"), &alloc::format!("{u}")); }
     if let Some(g) = own_partition_uuid() { set_str(cstr16!("LoaderDevicePartUUID"), &g); }
 }
 
 /// Right before handing over to an OS.
-pub fn before_launch(id: Option<&str>, per_ms: f32) {
-    let sel = match id { Some(i) => entry_id(i), None => WINDOWS_ID.into() };
-    set_str(cstr16!("LoaderEntrySelected"), &sel);
+pub fn before_launch(id: &str, per_ms: f32) {
+    set_str(cstr16!("LoaderEntrySelected"), id);
     if let Some(u) = usec(tsc(), per_ms) { set_str(cstr16!("LoaderTimeExecUSec"), &alloc::format!("{u}")); }
 }
 

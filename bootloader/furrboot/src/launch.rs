@@ -61,7 +61,7 @@ pub fn linux(vol: Handle, kernel: &str, initrds: &[String], options: &str) -> ue
 
 /// Chain-load Windows Boot Manager.
 pub fn windows(vol: Handle) -> uefi::Result {
-    let img = load_file_image(vol, "\\EFI\\Microsoft\\Boot\\bootmgfw.efi")?;
+    let img = load_file_image(vol, crate::windows::PATH)?;
     let r = boot::start_image(img);
     let _ = boot::unload_image(img);
     r

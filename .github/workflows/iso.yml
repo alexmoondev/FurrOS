@@ -5,6 +5,10 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
+      smoke:
+        description: Install Lite and Offline in UEFI VMs and check first boot
+        type: boolean
+        default: false
       compare_rebuild:
         description: Compare the ISO hash from two clean builds
         type: boolean
@@ -14,9 +18,34 @@ permissions:
   contents: read
 
 jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: |
+          python3 -m venv "$RUNNER_TEMP/qa"
+          "$RUNNER_TEMP/qa/bin/pip" install PySide6-Essentials==6.10.2
+      - run: '"$RUNNER_TEMP/qa/bin/python" -m unittest discover -s tools'
+      - run: '"$RUNNER_TEMP/qa/bin/python" -m unittest discover -s tools/migration'
+      - run: '"$RUNNER_TEMP/qa/bin/python" -m unittest discover -s src/downloader/tests'
+
+  windows-downloader:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: python -m unittest discover -s src/downloader/tests
+
   iso:
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 350
     env:
       ARCH_IMAGE: archlinux@sha256:25f10772416c8021a1a6bbdc2598c76b71645cc405335b52c02d13bdf37059a3
       FURROS_ARCH_SNAPSHOT: "2026/12/01"
@@ -33,7 +62,7 @@ jobs:
             docker run --rm --privileged --platform linux/amd64 \
               --mount "type=bind,source=$GITHUB_WORKSPACE,target=/src,readonly" \
               --mount "type=bind,source=$1,target=/out" \
-              --env SOURCE_DATE_EPOCH --env FURROS_ARCH_SNAPSHOT "$ARCH_IMAGE" bash -euo pipefail -c '
+              --env SOURCE_DATE_EPOCH --env FURROS_ARCH_SNAPSHOT --env "FURROS_ISO_EDITION=$2" "$ARCH_IMAGE" bash -euo pipefail -c '
                 printf "Server = https://archive.archlinux.org/repos/%s/\$repo/os/\$arch\n" "$FURROS_ARCH_SNAPSHOT" > /etc/pacman.d/mirrorlist
                 pacman-key --init
                 pacman-key --populate archlinux
@@ -41,15 +70,43 @@ jobs:
                 bash /src/tools/build.sh /src /out
               '
           }
-          build "$RUNNER_TEMP/furros-iso"
+          output="$RUNNER_TEMP/furros-iso"
+          build "$output/lite" lite
+          build "$output/offline" offline
           if [[ '${{ inputs.compare_rebuild }}' == 'true' ]]; then
-            build "$RUNNER_TEMP/furros-rebuild"
-            diff -u "$RUNNER_TEMP/furros-iso/"*.iso.sha256 "$RUNNER_TEMP/furros-rebuild/"*.iso.sha256
+            rebuild="$RUNNER_TEMP/furros-rebuild"
+            build "$rebuild/lite" lite
+            build "$rebuild/offline" offline
+            bash tools/verify-release-builds.sh "$output/lite" "$rebuild/lite" "$output/offline" "$rebuild/offline"
           fi
+      - name: Check UEFI installation and first boot
+        if: inputs.smoke
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils ovmf acl
+          sudo setfacl -m "u:$USER:rw" /dev/kvm
+          failed=0
+          for edition in lite offline; do
+            mkdir "$RUNNER_TEMP/qa-$edition"
+            (
+              cd "$RUNNER_TEMP/qa-$edition" || exit 1
+              python3 "$GITHUB_WORKSPACE/tools/qemu_smoke.py" "$edition" \
+                "$RUNNER_TEMP/furros-iso/$edition/"*.iso \
+                --code /usr/share/OVMF/OVMF_CODE_4M.fd --vars /usr/share/OVMF/OVMF_VARS_4M.fd
+            ) || failed=1
+          done
+          exit "$failed"
+      - name: Upload VM logs
+        if: always() && inputs.smoke
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: uefi-logs
+          path: ${{ runner.temp }}/qa-*/*.log
       - name: Upload ISO and manifests
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: furros-source-iso
-          path: ${{ runner.temp }}/furros-iso/*
+          path: ${{ runner.temp }}/furros-iso/
           if-no-files-found: error
           compression-level: 0

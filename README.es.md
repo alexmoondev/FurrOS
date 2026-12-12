@@ -12,7 +12,7 @@ Una distribución basada en Arch Linux que utiliza el kernel estándar de Arch. 
 
 ## Descarga y actualización
 
-**FurrOS 1.0 Beta 4.3** · [Descargador para Windows (.exe)](https://furros.xyz/downloads/releases/v1.0-beta.4.3/FurrOS-Downloader-1.0-beta.4.3.exe) · [ISO ligera](https://furros.xyz/downloads/releases/v1.0-beta.4.3/furros-1.0-beta.4.3-x86_64.iso) · [ISO sin conexión](https://furros.xyz/downloads/releases/v1.0-beta.4.3/furros-offline-1.0-beta.4.3-x86_64.iso) · [Versión y migración](https://github.com/FurrOS-linux/FurrOS/releases/tag/v1.0-beta.4.3)
+**FurrOS 1.0 Beta 4.3** · [Descargar de GitHub · Windows, Lite, Offline, SHA-256, GPG](https://github.com/FurrOS-linux/FurrOS/releases/tag/v1.0-beta.4.3)
 
 Para instalaciones antiguas, empieza con la comprobación previa. Puede ser necesario iniciar el kernel estándar desde FurrBoot entre las dos etapas.
 

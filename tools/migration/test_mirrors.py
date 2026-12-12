@@ -16,6 +16,32 @@ STOCK_CONFIG = "[options]\nArchitecture = auto\n" + CORE + EXTRA
 
 
 class ArchMirrorTests(unittest.TestCase):
+    def test_stalled_repository_falls_back_and_verifies_next_mirror(self):
+        calls = []
+
+        def run(*cmd):
+            if cmd[0] == "bsdtar":
+                return migrate.TARGET_VERSION
+            self.assertEqual(cmd[0], "curl")
+            self.assertIn("--speed-time", cmd)
+            self.assertIn("--speed-limit", cmd)
+            self.assertIn("--max-time", cmd)
+            calls.append(cmd[-1])
+            if cmd[-1].startswith("https://slow/"):
+                raise migrate.MigrationError("transfer stalled")
+
+        targets = {"furros-branding": ("1", "branding.pkg.tar.zst")}
+        with (tempfile.TemporaryDirectory() as directory,
+              patch.object(migrate, "run", side_effect=run),
+              patch.object(migrate, "read_database", return_value=targets),
+              patch.object(migrate, "verify") as verify):
+            url, repo, _ = migrate.download_repository(
+                ["https://slow", "https://fast"], Path(directory), "keys", "fingerprint")
+            self.assertEqual(url, "https://fast")
+            self.assertEqual(calls[0], "https://slow/furros.db")
+            self.assertEqual([call.args[-1] for call in verify.call_args_list],
+                             [repo / "furros.db", repo / "branding.pkg.tar.zst"])
+
     def test_installer_and_migrator_rank_reachable_mirrors(self):
         fastly, yandex, berlin, warsaw, geo = migrate.ARCH_MIRRORS
         times = {fastly: 0.30, yandex: 0.16, berlin: None, warsaw: 0.42, geo: None}

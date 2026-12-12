@@ -9,13 +9,49 @@
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
-use uefi::boot::{self, SearchType};
+use uefi::boot::{self, OpenProtocolAttributes, OpenProtocolParams};
+use uefi::proto::media::block::BlockIO;
+use uefi::proto::unsafe_protocol;
 use uefi::fs::FileSystem;
 use uefi::proto::loaded_image::LoadedImage;
 use uefi::proto::media::fs::SimpleFileSystem;
-use uefi::CString16;
+use uefi::{CString16, Handle, Status};
 
-/// Load and start every driver found, then connect them. Returns lines for the F12 screen.
+// The uefi crate exposes root-bridge I/O, but not per-device EFI_PCI_IO_PROTOCOL.
+// UEFI 2.10 §14.4: prefix through Pci.Read, after PollMem, PollIo, Mem and Io.
+#[repr(C)]
+#[unsafe_protocol("4cf5b200-68b8-4ca5-9eec-b23e3f50029a")]
+struct PciIo {
+    preceding_functions: [*const core::ffi::c_void; 6],
+    read_config: unsafe extern "efiapi" fn(*const Self, u32, u32, usize, *mut u8) -> Status,
+}
+
+fn is_storage(h: Handle) -> bool {
+    // GET_PROTOCOL leaves any driver already managing the device attached.
+    let Ok(pci) = (unsafe {
+        boot::open_protocol::<PciIo>(
+            OpenProtocolParams { handle: h, agent: boot::image_handle(), controller: None },
+            OpenProtocolAttributes::GetProtocol,
+        )
+    }) else { return false };
+    let mut class = 0u8;
+    // EfiPciIoWidthUint8, PCI base class at offset 0x0b, one byte.
+    let status = unsafe { (pci.read_config)(&*pci, 0, 0x0b, 1, &mut class) };
+    status == Status::SUCCESS && class == 0x01
+}
+
+/// Firmware may have initialized only the device in BootOrder. Bind storage
+/// controllers first, then any block devices already exposed on other buses.
+pub fn connect_storage() {
+    for h in boot::find_handles::<PciIo>().unwrap_or_default() {
+        if is_storage(h) { let _ = boot::connect_controller(h, &[], None, true); }
+    }
+    for h in boot::find_handles::<BlockIO>().unwrap_or_default() {
+        let _ = boot::connect_controller(h, &[], None, true);
+    }
+}
+
+/// Load and start every driver found. The caller connects storage after this returns. Returns lines for the F12 screen.
 pub fn load() -> Vec<String> {
     let mut diag = Vec::new();
     let own = boot::open_protocol_exclusive::<LoadedImage>(boot::image_handle()).ok().and_then(|li| li.device());
@@ -34,21 +70,12 @@ pub fn load() -> Vec<String> {
             Err(_) => return diag,
         }
     };
-    let mut started = 0;
     for n in &names {
         let path = format!("\\EFI\\FurrOS\\drivers\\{n}");
         match crate::launch::load_file_image(dev, &path).and_then(|img| boot::start_image(img).map(|_| img)) {
-            Ok(_) => { started += 1; diag.push(format!("fs driver {n}: started")); }
+            Ok(_) => diag.push(format!("fs driver {n}: started")),
             Err(e) => diag.push(format!("fs driver {n}: {:?}", e.status())),
         }
-    }
-    if started > 0 {
-        let t0 = crate::clock::ms();
-        if let Ok(buf) = boot::locate_handle_buffer(SearchType::AllHandles) {
-            for h in buf.iter() { let _ = boot::connect_controller(*h, &[], None, true); }
-        }
-        let n = boot::find_handles::<SimpleFileSystem>().map(|v| v.len()).unwrap_or(0);
-        diag.push(format!("fs drivers connected in {:.0} ms: {n} readable partitions", crate::clock::ms() - t0));
     }
     diag
 }

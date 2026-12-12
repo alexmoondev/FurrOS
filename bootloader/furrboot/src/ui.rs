@@ -5,6 +5,7 @@
 use crate::comic::{self, Panel};
 use crate::config::{Config, Entry, Kind, Stamp};
 use crate::draw;
+use crate::windows::{self, Selection};
 use crate::gfx::{Canvas, Image, Rgba};
 use crate::i18n::{Lang, Strings};
 use crate::text::{Align, Face, Fonts};
@@ -23,7 +24,7 @@ pub struct Art {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Screen { Main, Snapshots, Kernels }
+pub enum Screen { Main, Snapshots, Kernels, Windows }
 
 /// Things in the right-hand column.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -37,7 +38,7 @@ enum Btn { Uefi, Reboot, Power }
 #[derive(Clone, Debug)]
 pub enum Action {
     Linux { entry: usize, options: String },
-    Windows,
+    Windows(usize),
     FirmwareUi,
     Reboot,
     PowerOff,
@@ -131,7 +132,7 @@ impl App {
         let mut items = Vec::new();
         if cfg.main_entry().is_some() { items.push(Item::Main); }
         if !cfg.of(Kind::Snapshot).is_empty() { items.push(Item::Snapshots); }
-        if cfg.windows.is_some() { items.push(Item::Windows); }
+        if !cfg.windows.is_empty() { items.push(Item::Windows); }
         if !cfg.of(Kind::Safe).is_empty() { items.push(Item::Safe); }
         if cfg.kernels().len() > 1 { items.push(Item::Kernels); }
         let mut btns = Vec::new();
@@ -139,7 +140,7 @@ impl App {
         btns.push(Btn::Reboot);
         btns.push(Btn::Power);
         // the item the countdown starts: FurrOS, or Windows when the OS asked for it once
-        let auto = if cfg.boot_windows { Item::Windows } else { Item::Main };
+        let auto = if cfg.boot_windows.is_some() { Item::Windows } else { Item::Main };
         let has_auto = items.contains(&auto);
         let countdown_ms = if !has_auto { None }
             else if cfg.instant { Some(1.0) }
@@ -189,7 +190,7 @@ impl App {
     fn start(&mut self, a: Action, now: f32) {
         let name = match &a {
             Action::Linux { entry, .. } => self.cfg.entries[*entry].title.clone(),
-            Action::Windows => "Windows".into(),
+            Action::Windows(i) => self.windows_title(*i),
             Action::FirmwareUi => self.st.uefi.into(),
             Action::Reboot => self.st.reboot.into(),
             Action::PowerOff => self.st.poweroff.into(),
@@ -220,11 +221,25 @@ impl App {
         self.sel_t = now;
     }
 
+    fn windows_title(&self, i: usize) -> String {
+        if self.cfg.windows.len() == 1 { return self.st.windows.into(); }
+        let suffix = if self.cfg.windows[i].local { " · FurrBoot" } else { "" };
+        format!("Windows #{}{suffix}", i + 1)
+    }
+
+    fn windows_sub(&self) -> String {
+        if self.cfg.windows.len() > 1 { self.st.windows_choose.into() } else { self.st.windows_sub.into() }
+    }
+
+    fn list_len(&self) -> usize {
+        if self.screen == Screen::Windows { self.cfg.windows.len() } else { self.list().len() }
+    }
+
     fn list(&self) -> Vec<&Entry> {
         match self.screen {
             Screen::Snapshots => self.cfg.of(Kind::Snapshot),
             Screen::Kernels => self.cfg.kernels(),
-            Screen::Main => Vec::new(),
+            Screen::Main | Screen::Windows => Vec::new(),
         }
     }
 
@@ -239,7 +254,11 @@ impl App {
         match it {
             Item::Main => if let Some(e) = self.cfg.main_entry().cloned() { self.boot_entry(&e, now) },
             Item::Snapshots => self.go(Screen::Snapshots, now),
-            Item::Windows => self.start(Action::Windows, now),
+            Item::Windows => match windows::select(&self.cfg.windows, windows::ALIAS) {
+                Some(Selection::Boot(i)) => self.start(Action::Windows(i), now),
+                Some(Selection::Choose) => self.go(Screen::Windows, now),
+                None => {}
+            },
             Item::Safe => if let Some(e) = self.cfg.of(Kind::Safe).first().map(|e| (*e).clone()) { self.boot_entry(&e, now) },
             Item::Kernels => self.go(Screen::Kernels, now),
         }
@@ -255,6 +274,10 @@ impl App {
     }
 
     fn activate_list(&mut self, now: f32) {
+        if self.screen == Screen::Windows {
+            self.start(Action::Windows(self.list_sel), now);
+            return;
+        }
         if let Some(e) = self.list().get(self.list_sel).map(|e| (*e).clone()) { self.boot_entry(&e, now); }
     }
 
@@ -334,7 +357,7 @@ impl App {
                 }
             }
             _ => {
-                let n = self.list().len();
+                let n = self.list_len();
                 match k {
                     Input::Up => self.list_sel = self.list_sel.saturating_sub(1),
                     Input::Down => self.list_sel = (self.list_sel + 1).min(n.saturating_sub(1)),
@@ -395,7 +418,7 @@ impl App {
                 }
             }
             _ => {
-                let n = self.list().len();
+                let n = self.list_len();
                 for vis in 0..LIST_ROWS.min(n.saturating_sub(self.list_top)) {
                     let ry = LIST.y + 26.0 + vis as f32 * LROW_H;
                     if inside(LIST.x + 20.0, ry, LIST.w, LROW_H) {
@@ -422,7 +445,11 @@ impl App {
                     self.countdown_ms = None;
                     self.sel = self.items.iter().position(|c| *c == self.auto).unwrap_or(0);
                     self.row = 0;
-                    self.activate_item(now);
+                    if let Some(Selection::Boot(i)) = self.cfg.boot_windows {
+                        self.start(Action::Windows(i), now);
+                    } else {
+                        self.activate_item(now);
+                    }
                 }
             }
         }
@@ -441,7 +468,7 @@ impl App {
         self.top_bar();
         match self.screen {
             Screen::Main => self.main_screen(now),
-            Screen::Snapshots | Screen::Kernels => self.list_screen(now),
+            Screen::Snapshots | Screen::Kernels | Screen::Windows => self.list_screen(now),
         }
         if self.festive { self.garland(now); }
         match self.modal {
@@ -532,7 +559,7 @@ impl App {
         self.fonts.draw_shadow(&mut self.cv, Face::Dela, 40.0, 150.0, 88.0, Align::Left, th.paper, th.red, 3.0, "Furr");
         let w = self.fonts.width(&self.cv, Face::Dela, 40.0, "Furr");
         self.fonts.draw_shadow(&mut self.cv, Face::Dela, 40.0, 150.0 + w, 88.0, Align::Left, th.red, th.paper, 3.0, "OS");
-        let crumb = match self.screen { Screen::Snapshots => Some(st.snapshots), Screen::Kernels => Some(st.other_kernel), Screen::Main => None };
+        let crumb = match self.screen { Screen::Snapshots => Some(st.snapshots), Screen::Kernels => Some(st.other_kernel), Screen::Windows => Some(st.windows), Screen::Main => None };
         if let Some(c) = crumb {
             let x = 150.0 + w + self.fonts.width(&self.cv, Face::Dela, 40.0, "OS") + 30.0;
             self.fonts.draw(&mut self.cv, Face::N800, 28.0, x, 90.0, Align::Left, th.dim, &format!("›  {c}"));
@@ -561,7 +588,7 @@ impl App {
                 (title, cap, if self.festive { st.say_newyear } else { st.say_main }, b'd')  // the mascot: Danyok (25.11.2026)
             }
             Item::Snapshots => (st.snapshots.into(), self.snap_summary(), st.say_snap, b'l'),
-            Item::Windows => (st.windows.into(), st.windows_sub.into(), st.say_win, b'p'),  // b'p' = Velvet now
+            Item::Windows => (st.windows.into(), self.windows_sub(), st.say_win, b'p'),  // b'p' = Velvet now
             Item::Safe => (st.safe.into(), st.cap_safe.into(), st.say_safe, b's'),
             Item::Kernels => {
                 let names: Vec<String> = self.cfg.kernels().iter().map(|e| e.title.clone()).collect();
@@ -587,7 +614,7 @@ impl App {
                 (e.map(|e| e.title.clone()).unwrap_or_default(), sub)
             }
             Item::Snapshots => (st.snapshots.into(), self.snap_summary().replace('\n', ", ")),
-            Item::Windows => (st.windows.into(), st.windows_sub.into()),
+            Item::Windows => (st.windows.into(), self.windows_sub()),
             Item::Safe => (st.safe.into(), st.cap_safe.into()),
             Item::Kernels => (st.other_kernel.into(), st.kernels_n.replace("{n}", &self.cfg.kernels().len().to_string())),
         }
@@ -814,27 +841,32 @@ impl App {
         let snaps = self.screen == Screen::Snapshots;
         let k = ease((now - self.screen_t) / 380.0);
         let slide = (1.0 - k) * 80.0;
-        let title = if snaps { st.snap_title } else { st.kern_title };
+        let win = self.screen == Screen::Windows;
+        let title = if win { st.windows_choose } else if snaps { st.snap_title } else { st.kern_title };
         self.fonts.draw_shadow(&mut self.cv, Face::Dela, 56.0, 100.0, 220.0, Align::Left, th.paper, th.red, 4.0, title);
 
         let entries: Vec<Entry> = self.list().into_iter().cloned().collect();
         let main_id = self.cfg.main_entry().map(|e| e.id.clone()).unwrap_or_default();
+        let count = if win { self.cfg.windows.len() } else { entries.len() };
         let lp = LIST.moved(-slide, 0.0);
         comic::panel(&mut self.cv, &lp, th.plum, th.paper, 5.0, Some((th.ink, 14.0)));
-        if entries.is_empty() {
+        if count == 0 {
             self.fonts.draw(&mut self.cv, Face::N800, 26.0, lp.left_at(lp.y + 60.0) + 50.0, lp.y + 60.0, Align::Left, th.dim, st.snap_none);
         }
-        for vis in 0..LIST_ROWS.min(entries.len().saturating_sub(self.list_top)) {
+        for vis in 0..LIST_ROWS.min(count.saturating_sub(self.list_top)) {
             let i = self.list_top + vis;
-            let e = &entries[i];
             let y = lp.y + 26.0 + vis as f32 * LROW_H;
             let sel = i == self.list_sel;
             let row = Panel { x: lp.left_at(y + LROW_H) + 22.0, y: y + 3.0, w: lp.w - 60.0, h: LROW_H - 6.0, skew: lp.skew * (LROW_H - 6.0) / lp.h };
             if sel { comic::panel(&mut self.cv, &row, th.cyan, th.ink, 3.0, Some((th.pink, 6.0))); }
             let (fg, sc) = if sel { (th.ink, th.soft) } else { (th.paper, th.dim) };
-            let (main, sub) = if snaps {
+            let (main, sub) = if win {
+                (self.windows_title(i), self.cfg.windows[i].device.clone())
+            } else if snaps {
+                let e = &entries[i];
                 (e.date.map(|d| self.when(d)).unwrap_or_else(|| e.title.clone()), if e.subtitle.is_empty() { e.title.clone() } else { e.subtitle.clone() })
             } else {
+                let e = &entries[i];
                 (e.title.clone(), if e.when.is_empty() { e.subtitle.clone() } else { e.when.clone() })
             };
             let tx = row.left_at(y + LROW_H / 2.0) + 30.0;
@@ -842,38 +874,48 @@ impl App {
             let sub = self.fonts.fit(&self.cv, Face::N700, 18.0, &sub, lp.w - 330.0);
             self.fonts.draw(&mut self.cv, Face::N900, 26.0, tx, y + 25.0, Align::Left, fg, &main);
             self.fonts.draw(&mut self.cv, Face::N700, 18.0, tx, y + 51.0, Align::Left, sc, &sub);
-            let tag = if snaps {
-                match e.tag.as_str() {
+            let tag = if win { None } else if snaps {
+                match entries[i].tag.as_str() {
                     "update" => Some((st.tag_update, th.yellow)),
                     "install" => Some((st.tag_install, th.pink)),
                     "important" => Some((st.tag_important, th.green)),
                     _ => None,
                 }
-            } else if e.bad() { Some((st.tag_bad, th.red)) } else if e.id == main_id { Some((st.tag_now, th.cyan)) } else { None };
+            } else if entries[i].bad() { Some((st.tag_bad, th.red)) } else if entries[i].id == main_id { Some((st.tag_now, th.cyan)) } else { None };
             if let Some((label, col)) = tag {
                 draw::tag(&mut self.cv, &mut self.fonts, &th, row.left_at(y + LROW_H / 2.0) + row.w - 26.0, y + LROW_H / 2.0, label, col, 16.0);
             }
         }
-        if entries.len() > LIST_ROWS {
-            let msg = format!("{}–{} / {}", self.list_top + 1, (self.list_top + LIST_ROWS).min(entries.len()), entries.len());
+        if count > LIST_ROWS {
+            let msg = format!("{}–{} / {}", self.list_top + 1, (self.list_top + LIST_ROWS).min(count), count);
             self.fonts.draw(&mut self.cv, Face::N700, 18.0, lp.x + lp.w - 40.0, lp.y + lp.h - 22.0, Align::Right, th.dim, &msg);
         }
 
         // detail panel with the character breaking out of it
-        if let Some(e) = entries.get(self.list_sel) {
+        if self.list_sel < count {
             let dp = DETAIL.moved(slide * 0.5, 0.0);
             comic::panel(&mut self.cv, &dp, th.card, th.ink, 5.0, Some((th.pink, 14.0)));
             let lx = |yy: f32| dp.left_at(yy) + 44.0;
-            let head = if snaps { e.date.map(|d| self.when(d)).unwrap_or_else(|| e.title.clone()) } else { e.title.clone() };
+            let head = if win { self.windows_title(self.list_sel) }
+                else if snaps { let e = &entries[self.list_sel]; e.date.map(|d| self.when(d)).unwrap_or_else(|| e.title.clone()) } else { entries[self.list_sel].title.clone() };
             let head = self.fonts.fit(&self.cv, Face::Dela, 32.0, &head, dp.w - 100.0);
             self.fonts.draw(&mut self.cv, Face::Dela, 32.0, lx(dp.y + 70.0), dp.y + 70.0, Align::Left, th.ink, &head);
-            let fields: Vec<(&str, String)> = if snaps {
+            let fields: Vec<(&str, String)> = if win {
+                let target = &self.cfg.windows[self.list_sel];
+                alloc::vec![
+                    ("UEFI", target.device.clone()),
+                    ("EFI", target.partition.clone()),
+                    ("Boot Loader Interface", target.id.clone()),
+                ]
+            } else if snaps {
+                let e = &entries[self.list_sel];
                 alloc::vec![
                     (st.snap_what, if e.subtitle.is_empty() { e.title.clone() } else { e.subtitle.clone() }),
                     (st.snap_kernel, if e.kernel.is_empty() { "—".into() } else { e.kernel.clone() }),
                     (st.snap_type, if e.typ.is_empty() { "—".into() } else { e.typ.clone() }),
                 ]
             } else {
+                let e = &entries[self.list_sel];
                 alloc::vec![
                     (st.kern_when, if e.when.is_empty() { e.subtitle.clone() } else { e.when.clone() }),
                     (st.kern_once, st.kern_once_value.into()),
@@ -886,14 +928,14 @@ impl App {
                 self.fonts.draw(&mut self.cv, Face::N900, 25.0, lx(yy + 30.0), yy + 30.0, Align::Left, th.ink, &v);
                 yy += 72.0;
             }
-            let note: &[&str] = if snaps { &st.snap_note } else { &st.kern_note };
+            let note: &[&str] = if win { &st.windows_note } else if snaps { &st.snap_note } else { &st.kern_note };
             let nh = 30.0 * note.len() as f32 + 28.0;
             let nx = lx(yy + nh);
             self.cv.comic_box(nx, yy, dp.w - 110.0, nh, 10.0, th.yellow, th.ink, 3.0, None);
             for (i, ln) in note.iter().enumerate() {
                 self.fonts.draw(&mut self.cv, Face::N800, 19.0, nx + 20.0, yy + 30.0 + i as f32 * 30.0, Align::Left, th.ink, ln);
             }
-            let label = if snaps { st.snap_button } else { st.kern_button };
+            let label = if win { st.windows_button } else if snaps { st.snap_button } else { st.kern_button };
             let bw = self.fonts.width(&self.cv, Face::N900, 25.0, label) + 60.0;
             let by = dp.y + dp.h - 96.0;
             let bx = lx(by + 64.0);

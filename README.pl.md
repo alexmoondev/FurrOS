@@ -12,7 +12,7 @@ Dystrybucja oparta na Arch Linux ze standardowym jądrem Arch. Obraz live urucha
 
 ## Pobieranie i aktualizacja
 
-**FurrOS 1.0 Beta 4.3** · [Instalator dla Windows (.exe)](https://furros.xyz/downloads/releases/v1.0-beta.4.3/FurrOS-Downloader-1.0-beta.4.3.exe) · [Lekka ISO](https://furros.xyz/downloads/releases/v1.0-beta.4.3/furros-1.0-beta.4.3-x86_64.iso) · [ISO offline](https://furros.xyz/downloads/releases/v1.0-beta.4.3/furros-offline-1.0-beta.4.3-x86_64.iso) · [Wydanie i migracja](https://github.com/FurrOS-linux/FurrOS/releases/tag/v1.0-beta.4.3)
+**FurrOS 1.0 Beta 4.3** · [Pobierz z GitHub · Windows, Lite, Offline, SHA-256, GPG](https://github.com/FurrOS-linux/FurrOS/releases/tag/v1.0-beta.4.3)
 
 W starszych instalacjach zacznij od kontroli wstępnej. Systemy z FurrBoot mogą wymagać uruchomienia standardowego jądra między dwoma etapami aktualizacji.
 

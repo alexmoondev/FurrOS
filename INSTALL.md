@@ -10,21 +10,26 @@
 |---|---|---|
 | Компьютер | 64-битный (x86_64), UEFI или старый BIOS | UEFI |
 | Оперативная память | 2 ГБ | 4 ГБ и больше (на 2–4 ГБ бери лёгкую оболочку: Xfce, LXQt) |
-| Место на диске | 20 ГБ | 50 ГБ и больше |
-| Флешка | 4 ГБ (всё на ней сотрётся) | — |
+| Место на диске | 20 ГиБ | 50 ГБ и больше |
+| Флешка | 4 ГБ для Lite, 8 ГБ для Offline (всё на ней сотрётся) | — |
 | Интернет | нужен для Lite. Offline устанавливает Xfce и Firefox без сети | кабель для Lite |
 
 ## 1. Скачай образ
 
-Если начинаешь с Windows, скачай [Windows-загрузчик](https://furros.xyz/downloads/releases/v1.0-beta.4.3/FurrOS-Downloader-1.0-beta.4.3.exe). Он скачает ISO, проверит его и запишет флешку. Для установки без сети выбери Offline в загрузчике или скачай [Offline ISO](https://furros.xyz/downloads/releases/v1.0-beta.4.3/furros-offline-1.0-beta.4.3-x86_64.iso).
+На [странице выпуска](https://github.com/FurrOS-linux/FurrOS/releases/tag/v1.0-beta.4.3) выбери Windows-загрузчик (.exe) или скачай обе части нужного ISO (.part1 и .part2), его .sha256 и .sig. Lite требует сети, Offline устанавливает Xfce и Firefox без сети.
 
-Скачай [ISO-образ FurrOS 1.0 Beta 4.3](https://furros.xyz/downloads/releases/v1.0-beta.4.3/furros-1.0-beta.4.3-x86_64.iso) и [файл SHA-256](https://furros.xyz/downloads/releases/v1.0-beta.4.3/furros-1.0-beta.4.3-x86_64.iso.sha256). Сохрани их в одну папку.
+В Linux выбери одну строку image. Для проверки подписи получи открытый ключ ISO у команды проекта, сверь полный отпечаток по независимому каналу и сохрани проверенный ключ в формате GPG в furros-iso-signing.gpg. При ошибке остановись.
 
-Проверь, что образ скачался целым. Хеш должен совпасть с указанным в файле `.sha256`.
+~~~bash
+image=furros-1.0-beta.4.3-x86_64.iso       # Lite
+# image=furros-offline-1.0-beta.4.3-x86_64.iso
+cat "$image.part1" "$image.part2" > "$image" &&
+  sha256sum -c "$image.sha256" &&
+  gpgv --keyring "$PWD/furros-iso-signing.gpg" "$image.sig" "$image"
+~~~
 
-- Windows: `certutil -hashfile furros-1.0-beta.4.3-x86_64.iso SHA256`
-- Linux: `sha256sum -c furros-1.0-beta.4.3-x86_64.iso.sha256`
-- macOS: `shasum -a 256 -c furros-1.0-beta.4.3-x86_64.iso.sha256`
+- macOS: `shasum -a 256 -c "$image.sha256"`
+- Windows (PowerShell): `$image = "furros-1.0-beta.4.3-x86_64.iso"` (Offline: `$image = "furros-offline-1.0-beta.4.3-x86_64.iso"`), `cmd /c "copy /b $image.part1+$image.part2 $image"`, `(Get-FileHash $image).Hash -eq ((Get-Content "$image.sha256") -split '\s+')[0]`
 
 ## 2. Запиши флешку
 
@@ -34,7 +39,7 @@
 
 - **Secure Boot выключи** в настройках UEFI (обычно клавиша Del, F2 или F10 при включении): FurrOS с ним не загрузится.
 - **Если хочешь оставить Windows** (только в режиме UEFI), сначала загрузи Windows и:
-  1. Если диск C: зашифрован **BitLocker** (часто на ноутбуках с Windows 11): сохрани ключ восстановления (aka.ms/myrecoverykey), освободи место сам: Win+X → «Управление дисками» → правой кнопкой по C: → «Сжать том», хотя бы 20 ГБ. Приостанови защиту BitLocker прямо перед отключением Secure Boot.
+  1. Если диск C: зашифрован **BitLocker** (часто на ноутбуках с Windows 11): сохрани ключ восстановления (aka.ms/myrecoverykey), освободи место сам: Win+X → «Управление дисками» → правой кнопкой по C: → «Сжать том», хотя бы 20 ГиБ. Приостанови защиту BitLocker прямо перед отключением Secure Boot.
   2. Без BitLocker ничего сжимать не надо — установщик сам возьмёт у Windows столько места, сколько скажешь.
   3. Когда закончишь подготовку разделов в Windows, сохрани файлы и полностью выключи компьютер командой `shutdown /s /t 0`.
 
@@ -86,21 +91,26 @@
 |---|---|---|
 | Computer | 64-bit (x86_64), UEFI or old BIOS | UEFI |
 | Memory (RAM) | 2 GB | 4 GB or more (with 2–4 GB pick a light desktop: Xfce, LXQt) |
-| Disk space | 20 GB | 50 GB or more |
-| USB stick | 4 GB (everything on it is erased) | — |
+| Disk space | 20 GiB | 50 GB or more |
+| USB stick | 4 GB for Lite, 8 GB for Offline (everything on it is erased) | — |
 | Internet | required for Lite. Offline installs Xfce and Firefox without a connection | cable for Lite |
 
 ## 1. Download the image
 
-For a fresh install from Windows, use the [Windows downloader](https://furros.xyz/downloads/releases/v1.0-beta.4.3/FurrOS-Downloader-1.0-beta.4.3.exe) to download, verify and write the ISO. For installation without internet, select Offline in the downloader or download the [Offline ISO](https://furros.xyz/downloads/releases/v1.0-beta.4.3/furros-offline-1.0-beta.4.3-x86_64.iso).
+On the [release page](https://github.com/FurrOS-linux/FurrOS/releases/tag/v1.0-beta.4.3) choose the Windows downloader (.exe) or download both parts of one ISO (.part1 and .part2), its .sha256 and .sig. Lite needs a connection. Offline installs Xfce and Firefox without one.
 
-Download the [FurrOS 1.0 Beta 4.3 ISO](https://furros.xyz/downloads/releases/v1.0-beta.4.3/furros-1.0-beta.4.3-x86_64.iso) and its [SHA-256 checksum file](https://furros.xyz/downloads/releases/v1.0-beta.4.3/furros-1.0-beta.4.3-x86_64.iso.sha256). Save both files in the same folder.
+On Linux choose one image assignment. Obtain the public ISO key from the team, confirm its full fingerprint independently and save the verified GPG keyring as furros-iso-signing.gpg. Stop on any error.
 
-Verify that the image downloaded correctly. The checksum must match the value in the `.sha256` file.
+~~~bash
+image=furros-1.0-beta.4.3-x86_64.iso       # Lite
+# image=furros-offline-1.0-beta.4.3-x86_64.iso
+cat "$image.part1" "$image.part2" > "$image" &&
+  sha256sum -c "$image.sha256" &&
+  gpgv --keyring "$PWD/furros-iso-signing.gpg" "$image.sig" "$image"
+~~~
 
-- Windows: `certutil -hashfile furros-1.0-beta.4.3-x86_64.iso SHA256`
-- Linux: `sha256sum -c furros-1.0-beta.4.3-x86_64.iso.sha256`
-- macOS: `shasum -a 256 -c furros-1.0-beta.4.3-x86_64.iso.sha256`
+- macOS: `shasum -a 256 -c "$image.sha256"`
+- Windows (PowerShell): `$image = "furros-1.0-beta.4.3-x86_64.iso"` (Offline: `$image = "furros-offline-1.0-beta.4.3-x86_64.iso"`), `cmd /c "copy /b $image.part1+$image.part2 $image"`, `(Get-FileHash $image).Hash -eq ((Get-Content "$image.sha256") -split '\s+')[0]`
 
 ## 2. Write the USB stick
 
@@ -110,7 +120,7 @@ Any of these works: **Rufus** (pick **DD** mode when asked), **Ventoy** or **bal
 
 - **Turn Secure Boot off** in the UEFI settings (usually Del, F2 or F10 at power-on): FurrOS won't boot with it on.
 - **To keep Windows** (UEFI mode only), boot Windows first and:
-  1. If drive C: is encrypted with **BitLocker** (common on Windows 11 laptops): save the recovery key (aka.ms/myrecoverykey) and free up space yourself: Win+X → «Disk Management» → right-click C: → «Shrink Volume», at least 20 GB. Suspend BitLocker protection right before turning off Secure Boot.
+  1. If drive C: is encrypted with **BitLocker** (common on Windows 11 laptops): save the recovery key (aka.ms/myrecoverykey) and free up space yourself: Win+X → «Disk Management» → right-click C: → «Shrink Volume», at least 20 GiB. Suspend BitLocker protection right before turning off Secure Boot.
   2. Without BitLocker there's nothing to shrink: the installer takes as much space from Windows as you tell it.
   3. When you finish preparing the Windows partitions, save your files and fully shut down Windows with `shutdown /s /t 0`.
 

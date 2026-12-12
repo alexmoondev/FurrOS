@@ -4,6 +4,9 @@
 *.patch text eol=lf
 .env.example text eol=lf
 PKGBUILD text eol=lf
+bootloader/furros/furrboot-* text eol=lf
+bootloader/furros/furrboot.install text eol=lf
+bootloader/furros/50-furrboot.snapper-plugin text eol=lf
 profile/airootfs/usr/local/bin/* text eol=lf
 profile/airootfs/usr/lib/furros/ssh-setup text eol=lf
 src/downloader/furros-downloader text eol=lf

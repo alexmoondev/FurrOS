@@ -167,7 +167,9 @@ def has_system_key(fingerprint):
 
 def fetch(url, target):
     run("curl", "--fail", "--silent", "--show-error", "--location", "--proto", "=https",
-        "--proto-redir", "=https", "--connect-timeout", "15", "--retry", "2", "--output", str(target), url)
+        "--proto-redir", "=https", "--connect-timeout", "15", "--speed-limit", "1024",
+        "--speed-time", "60", "--max-time", "1800", "--retry", "2", "--retry-max-time", "1800",
+        "--output", str(target), url)
 
 
 def verify(gnupg, fingerprint, target):

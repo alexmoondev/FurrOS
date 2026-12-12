@@ -22,6 +22,7 @@ mod text;
 mod theme;
 mod ui;
 mod wc;
+mod windows;
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -249,6 +250,7 @@ fn main() -> Status {
     // file-system drivers (Btrfs) first: entries may point at kernels on the FurrOS partition
     clock::calibrate();
     let fs_diag = fsdrivers::load();
+    fsdrivers::connect_storage();
     let mut cfg = config::load();
     bli::apply(&mut cfg);
     if let Some(t) = prefs::theme() { if theme::NAMES.contains(&t.as_str()) { cfg.theme = t; } }
@@ -368,13 +370,20 @@ fn perform(app: &mut App, a: Action) -> Option<String> {
         Action::Linux { entry, options } => {
             if let Some(v) = cfg.volume { bli::count_attempt(v, &mut cfg.entries[entry]); }
             let e = &cfg.entries[entry];
-            bli::before_launch(Some(&e.id), clock::per_ms());
+            bli::before_launch(&bli::entry_id(&e.id), clock::per_ms());
             match e.volume.or(cfg.volume) {  // the FurrOS Btrfs partition, or the one with the entries
                 Some(v) => launch::linux(v, &e.linux, &e.initrd, &options),
                 None => Err(Status::NOT_FOUND.into()),
             }
         }
-        Action::Windows => match cfg.windows.inspect(|_| bli::before_launch(None, clock::per_ms())) { Some(v) => launch::windows(v), None => Err(Status::NOT_FOUND.into()) },
+        Action::Windows(i) => match cfg.windows.get(i) {
+            Some(target) => {
+                let id = if cfg.windows.len() == 1 { windows::ALIAS } else { &target.id };
+                bli::before_launch(id, clock::per_ms());
+                launch::windows(target.volume)
+            }
+            None => Err(Status::NOT_FOUND.into()),
+        },
         Action::FirmwareUi => launch::firmware_ui(),
         Action::Reboot => launch::reboot(),
         Action::PowerOff => launch::poweroff(),
@@ -387,7 +396,7 @@ fn fallback_boot(cfg: &config::Config) -> Status {
         let mut e = e.clone();
         // the counter lives in the entry's file name: that is on the partition with \loader\entries
         if let Some(ev) = cfg.volume { bli::count_attempt(ev, &mut e); }
-        bli::before_launch(Some(&e.id), clock::per_ms());
+        bli::before_launch(&bli::entry_id(&e.id), clock::per_ms());
         let _ = launch::linux(v, &e.linux, &e.initrd, &e.options);
     }
     Status::LOAD_ERROR
@@ -402,7 +411,7 @@ fn diagnostics(gop: &GraphicsOutput, app: &App) -> Vec<String> {
     let (w, h) = gop.current_mode_info().resolution();
     v.push(alloc::format!("screen: {w}×{h}, {} modes, format {:?}", gop.modes().count(), gop.current_mode_info().pixel_format()));
     v.push(alloc::format!("entries: {} · boot volume {} · Windows {}", app.cfg.entries.len(),
-        if app.cfg.volume.is_some() { "found" } else { "NOT FOUND" }, if app.cfg.windows.is_some() { "found" } else { "no" }));
+        if app.cfg.volume.is_some() { "found" } else { "NOT FOUND" }, app.cfg.windows.len()));
     v.push(alloc::format!("firmware settings button: {}", if launch::firmware_ui_supported() { "yes" } else { "no" }));
     v.extend(bli::status_lines());
     v

@@ -52,5 +52,5 @@ body:
     id: logs
     attributes:
       label: "Логи / Logs"
-      description: "Установщик: /tmp/furros-install.log · система: `journalctl -b -p 3`"
+      description: "Установщик: путь на экране ошибки / path shown on error (/tmp/furros-install-*.log) · система: `journalctl -b -p 3`"
       render: text

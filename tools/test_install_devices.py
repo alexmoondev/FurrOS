@@ -14,6 +14,17 @@ class InstallationDeviceTests(unittest.TestCase):
         self.addCleanup(dry.stop)
         self.info = {"maj:min": "8:0", "partuuid": None, "size": 107374182400, "type": "disk"}
 
+    def test_decimal_20gb_stops_before_wipe(self):
+        plan = {"mode": "whole", "disk": "/dev/sda"}
+        info = {**self.info, "size": 20_000_000_000}
+        with (patch.object(backend, "device_info", return_value=info),
+              patch.object(backend, "run", return_value="44"),
+              patch.object(backend, "release_disk") as release_disk):
+            backend.capture_installation_devices(plan)
+            with self.assertRaises(backend.InstallError):
+                backend.partition(plan)
+        release_disk.assert_not_called()
+
     def test_replacement_at_same_disk_path_stops_before_wipe(self):
         plan = {"mode": "whole", "disk": "/dev/sda"}
         with (patch.object(backend, "device_info", return_value=self.info),

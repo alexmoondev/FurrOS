@@ -14,6 +14,16 @@ The menu is written by `furrboot-update` from what is installed:
   changes are gone after a reboot;
 - **Windows** and **UEFI settings**: found by FurrBoot itself.
 
+On UEFI, FurrBoot checks every readable filesystem for `\EFI\Microsoft\Boot\bootmgfw.efi`.
+With one Windows Boot Manager, selecting **Windows** starts it immediately. With several, select
+the desired EFI partition by device path and partition ID. The FurrBoot label marks the partition
+that started this menu. If installations share a single BCD store, the Windows menu controls
+the final choice. FurrBoot does not edit BCD.
+
+The Boot Loader Interface ID `auto-windows` follows the same selection rules. Each loader also
+has a direct ID shown in the chooser, derived from its UEFI device path. Moving a drive to another
+port may change that ID.
+
 The pacman hook (`95-furrboot.hook`) and the snapper plugin rerun it after kernel updates and snapshots.
 
 ## Commands

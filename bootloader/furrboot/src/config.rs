@@ -1,8 +1,7 @@
 //! Settings and boot entries.
 //!
-//! FurrBoot looks for `\loader\furrboot.conf` first on its own partition, then on every FAT
-//! partition it can see (when it sits on Windows' small EFI partition, the kernels live on the
-//! separate FurrOS /boot partition). Entries are Boot Loader Specification files in
+//! Only Windows discovery scans other disks. FurrBoot reads its configuration and
+//! Boot Loader Specification entries from its own partition in
 //! `\loader\entries\*.conf` on the same partition, written by `furrboot-update`:
 //!
 //! ```text
@@ -91,12 +90,12 @@ pub struct Config {
     /// `season auto|on|off`: the New Year look (snow, a garland), by default 15 December .. 15 January
     pub season: u8,
     /// the OS asked for Windows this time (LoaderEntryOneShot=auto-windows)
-    pub boot_windows: bool,
+    pub boot_windows: Option<crate::windows::Selection>,
     pub entries: Vec<Entry>,
     /// partition holding furrboot.conf and the kernels
     pub volume: Option<Handle>,
-    /// partition holding \EFI\Microsoft\Boot\bootmgfw.efi
-    pub windows: Option<Handle>,
+    /// partitions holding \EFI\Microsoft\Boot\bootmgfw.efi
+    pub windows: Vec<crate::windows::Target<Handle>>,
     /// things worth showing on the F12 screen
     pub notes: Vec<String>,
     /// entries left out because their partition could not be read (the fs driver did not start)
@@ -116,7 +115,7 @@ fn read_text(fs: &mut FileSystem, p: &str) -> Option<String> {
 
 fn exists(h: Handle, p: &str) -> bool {
     let (Some(mut fs), Some(p)) = (open_fs(h), path(p)) else { return false };
-    fs.try_exists(p.as_ref()).unwrap_or(false)
+    fs.metadata(p.as_ref()).is_ok_and(|f| !f.is_directory() && f.file_size() > 0)
 }
 
 fn parse_stamp(s: &str) -> Option<Stamp> {
@@ -175,15 +174,24 @@ fn parse_entry(file: &str, text: &str) -> Option<Entry> {
 
 pub fn load() -> Config {
     let mut cfg = Config {
-        timeout: 10, default: String::new(), lang: Lang::Ru, theme: "comic".into(), tz_offset: 0, instant: false, boot_windows: false, resolution: None, season: 0,
-        entries: Vec::new(), volume: None, windows: None, notes: Vec::new(), unreadable: 0,
+        timeout: 10, default: String::new(), lang: Lang::Ru, theme: "comic".into(), tz_offset: 0, instant: false, boot_windows: None, resolution: None, season: 0,
+        entries: Vec::new(), volume: None, windows: Vec::new(), notes: Vec::new(), unreadable: 0,
     };
     let handles = boot::find_handles::<SimpleFileSystem>().unwrap_or_default();
     // Load menu configuration from the volume that supplied this EFI program.
     let own = boot::open_protocol_exclusive::<uefi::proto::loaded_image::LoadedImage>(boot::image_handle())
         .ok().and_then(|li| li.device());
+    cfg.windows = crate::windows::discover(own, &handles, |h| {
+        if !exists(h, crate::windows::PATH) { return None; }
+        let dp = device_path(h)?;
+        // Show the controller/port nearest the partition, e.g. Pci(...)/Sata(...).
+        let text = dp.to_string();
+        let disk = text.split("/HD(").next().unwrap_or(&text);
+        let short = disk.rsplitn(3, '/').take(2).collect::<Vec<_>>();
+        let device = short.into_iter().rev().collect::<Vec<_>>().join("/");
+        Some((dp.as_bytes().to_vec(), part_guid(h), device))
+    });
     for h in own.into_iter() {
-        if exists(h, "\\EFI\\Microsoft\\Boot\\bootmgfw.efi") { cfg.windows = Some(h); }
         let Some(mut fs) = open_fs(h) else { continue };
         let Some(text) = read_text(&mut fs, "\\loader\\furrboot.conf") else { continue };
         cfg.volume = Some(h);

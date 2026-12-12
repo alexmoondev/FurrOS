@@ -1,5 +1,9 @@
 """What FurrOS can install: desktops, app bundles, wallpapers. Shared by the GUI and the backend."""
 
+# Automatic layouts include boot partitions in this budget. Manual mode
+# validates the selected root partition independently of the existing ESP.
+FURROS_MIN = 20 * 1024 ** 3
+
 OFFLINE_DESKTOP = "xfce"
 OFFLINE_GRAPHICS = ["mesa", "mesa-utils", "vulkan-icd-loader", "vulkan-swrast",
                     "vulkan-radeon", "vulkan-intel", "vulkan-nouveau"]
@@ -206,7 +210,7 @@ def manual_luks_candidate(partition, *, boot=False):
     formats = {"", "ext2", "ext3", "ext4"}
     if not boot:
         formats.update(("btrfs", "xfs", "f2fs", "crypto_luks"))
-    minimum = MANUAL_BOOT_MIN if boot else 20 * 1024 ** 3
+    minimum = MANUAL_BOOT_MIN if boot else FURROS_MIN
     return (kind in LINUX_PARTITIONS and filesystem in formats
             and int(partition.get("size") or 0) >= minimum and partition.get("ro") not in (True, "1"))
 

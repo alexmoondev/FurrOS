@@ -388,7 +388,7 @@ def ntfs_min_bytes(text):
     return int(m.group(1)) * 1024 ** 2 if m else 0
 
 
-FURROS_MIN = 20 * 1024 ** 3   # the smallest FurrOS partition
+FURROS_MIN = catalog.FURROS_MIN
 WIN_RESERVE = 10 * 1024 ** 3  # free space left inside Windows after shrinking: updates, the page file, restore points
 
 
@@ -412,7 +412,7 @@ MSR_GUID = "e3c9e316-0b5c-4db8-817d-f92df00215ae"
 def free_space(disk):
     """Size in bytes of the biggest unpartitioned gap (where FurrOS goes when installing next to Windows)."""
     # the window runs as the live user, who can't open /dev/sdX: without root parted prints nothing and every disk
-    # looked full ("less than 20 GB free"). The live user has passwordless sudo
+    # looked full ("less than 20 GiB free"). The live user has passwordless sudo
     cmd = as_root(["parted", "-sm", disk, "unit", "B", "print", "free"])
     try:
         lines = subprocess.run(cmd, capture_output=True, text=True, timeout=10).stdout.splitlines()
@@ -542,7 +542,7 @@ class WelcomePage(Page):
             network_hint = tr("Без интернета можно установить Xfce. Для других рабочих столов понадобится интернет.")
         else:
             network_hint = tr("Понадобится интернет для загрузки пакетов.")
-        for t in (network_hint, tr("От 20 ГБ на диске, лучше 40 ГБ и больше"),
+        for t in (network_hint, tr("От 20 ГиБ на диске, лучше 40 ГБ и больше"),
                   tr("Важные файлы с выбранного диска лучше сохранить заранее")):
             il.addWidget(label(f"<span style='color:#FF8CBE'>●</span>&nbsp; {t}"))
         left.addWidget(info)
@@ -866,7 +866,7 @@ class DiskPage(Page):
             "<b>Сначала в Windows:</b><br>"
             "1. Место: если диск C: не зашифрован BitLocker, FurrOS сама возьмёт у Windows сколько скажешь. "
             "С BitLocker освободи место заранее: «Управление дисками» (Win+X) → правой кнопкой по диску C: → «Сжать том», "
-            "хотя бы 20 ГБ (лучше 50 и больше). В обоих случаях сначала сделай копию важных файлов.<br>"
+            "хотя бы 20 ГиБ (лучше 50 и больше). В обоих случаях сначала сделай копию важных файлов.<br>"
             "2. Перед изменением разделов сохрани файлы и полностью выключи Windows командой <b>shutdown /s /t 0</b>. "
             "После включения выбери флешку в меню загрузки UEFI.<br>"
             "3. <b>BitLocker</b> (часто включён на ноутбуках с Windows 11): сохрани ключ восстановления "
@@ -894,7 +894,7 @@ class DiskPage(Page):
         mb = QGridLayout(self.manual_box)
         mb.setContentsMargins(16, 12, 16, 12)
         mb.setVerticalSpacing(8)
-        mb.addWidget(label(tr("Сначала создай раздел для FurrOS (от 20 ГБ) в менеджере разделов, потом выбери его здесь. "
+        mb.addWidget(label(tr("Сначала создай раздел для FurrOS (от 20 ГиБ) в менеджере разделов, потом выбери его здесь. "
                               "Раздел EFI нужен уже существующий: загрузчик FurrOS ляжет рядом с загрузчиком другой "
                               "системы, ничего не удаляя. Нужен режим загрузки UEFI."), "dim"), 0, 0, 1, 3)
         mb.addWidget(label(tr("Раздел для FurrOS"), wrap=False), 1, 0)
@@ -1155,7 +1155,7 @@ class DiskPage(Page):
     def why_not(self, d):
         """Why this disk can't be used in the current mode ("" = it can)."""
         if self.mode() == "whole":
-            return tr("Слишком маленький: нужно хотя бы 20 ГБ") if d["size"] < 20 * 1024 ** 3 else ""
+            return tr("Слишком маленький: нужно хотя бы 20 ГиБ") if d["size"] < FURROS_MIN else ""
         if not self.plan.get("_uefi", True):
             return tr("Установка рядом с Windows работает только в режиме UEFI")
         if not d.get("parts"):
@@ -1172,7 +1172,7 @@ class DiskPage(Page):
         if any(p.get("fstype") == "BitLocker" for p in d.get("parts", [])):
             return tr("Раздел Windows зашифрован BitLocker, FurrOS не может его сжать: освободи место в Windows "
                       "(«Управление дисками» → «Сжать том», хотя бы 30 ГБ)")
-        return tr("На диске меньше 20 ГБ свободного места: освободи место в Windows («Сжать том»)")
+        return tr("На диске меньше 20 ГиБ свободного места: освободи место в Windows («Сжать том»)")
 
     def shrink_plan(self, d):
         """The partition to shrink when this disk has no free space of its own, else None."""
@@ -1330,7 +1330,7 @@ class DiskPage(Page):
         if not self.plan.get("_uefi", True):
             return tr("Установка на свои разделы работает только в режиме UEFI")
         if not self.root_combo.count():
-            return tr("Нет раздела от 20 ГБ: создай его в менеджере разделов и нажми «Обновить список»")
+            return tr("Нет раздела от 20 ГиБ: создай его в менеджере разделов и нажми «Обновить список»")
         if not self.esp_combo.count():
             return tr("Нет раздела EFI: создай раздел FAT32 с типом «EFI System» (от 300 МБ) или выбери другой режим")
         if self.enc.isChecked() and not self.root_combo.currentData():
