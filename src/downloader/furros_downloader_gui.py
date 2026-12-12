@@ -39,7 +39,7 @@ LANG = "ru"
 RU = True
 LINUX = sys.platform.startswith("linux")
 WINDOWS = sys.platform == "win32"
-DOWNLOADER_BUILD = "1.0-beta.4.3.3"
+DOWNLOADER_BUILD = "1.0-beta.4.3.2"
 
 
 def T(ru, en):
